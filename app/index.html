@@ -793,6 +793,7 @@
         <li data-i18n="pro.f2"><b>Aggiornamenti inclusi</b>: le novità future della Pro arrivano senza pagare di nuovo.</li>
       </ul>
       <p><a class="btn" id="proBuy" target="_blank" rel="noopener" data-i18n="pro.buy">Acquista Set Builder Pro · 9,90 €</a></p>
+      <p id="proHow" class="proHelp" data-i18n="pro.how">Dopo l'acquisto il codice compare subito nella pagina: premi <b>Copy</b> e incollalo qui sotto. Lo ritrovi anche aprendo il link che ricevi per email.</p>
       <p id="proSoon" data-i18n="pro.soon">L'acquisto sarà disponibile a breve.</p>
     </section>
     <section id="proActivateBox">
@@ -2437,9 +2438,9 @@ function openSupport(topic) {
 // ===================== Pro & import from DJ apps =====================
 // Pro is a one-time purchase: the shop sells it and issues a license key, which is activated here once per device.
 // The shop moves from Lemon Squeezy (closes on 31 March 2027) to Polar. Keys of both shops are accepted;
-// «Acquista» goes to Lemon Squeezy until POLAR.live is true.
+// «Acquista» goes to Polar; with POLAR.live false it goes back to Lemon Squeezy.
 const POLAR = {
-  live: false,   // true once Polar has approved the account: «Acquista» then opens buyUrl
+  live: true,    // Polar approved the account on 22 December 2026: «Acquista» opens buyUrl
   org: '3ab486d3-ab5f-4a62-a851-af423dd6c9f9',       // organization "Antonio Dimasi"
   benefit: 'c3d365e5-efb5-45c6-a5e7-2e0df2bd263e',   // benefit "Set Builder Pro license key" (3 activations): keys of other products are refused
   buyUrl: 'https://buy.polar.sh/polar_cl_J1OOMcmkxzFdCCUFVEr1xhwI4NO5Np6Xl7B0f3ogZTU',
@@ -2519,6 +2520,7 @@ function renderPro() {
   $('#proActivateBox').hidden = on; $('#proOnBox').hidden = !on;
   const buy = POLAR.live ? POLAR.buyUrl : PRO.storeLive ? PRO.buyUrl : '';
   $('#proBuy').hidden = on || !buy; if (buy) $('#proBuy').href = buy;
+  $('#proHow').hidden = on || !POLAR.live;
   $('#proSoon').hidden = on || !!buy;
 }
 function openPro(why) {
@@ -2533,7 +2535,7 @@ $('#proClose').addEventListener('click', () => $('#proDlg').close());
 $('#proDlg').addEventListener('click', e => { if (e.target.id === 'proHelp') { e.preventDefault(); openSupport('Acquisto o codice Pro'); } });
 $('#proActivate').addEventListener('click', async () => {
   const code = $('#proCode').value.trim(), msg = $('#proMsg'), btn = $('#proActivate');
-  if (!code) { msg.className = 'proMsg err'; msg.textContent = L('Scrivi il codice che hai ricevuto per email.', 'Type the code you received by email.'); return; }
+  if (!code) { msg.className = 'proMsg err'; msg.textContent = L('Incolla il codice che hai ricevuto con l\'acquisto.', 'Paste the code you got with your purchase.'); return; }
   btn.disabled = true; msg.className = 'proMsg'; msg.textContent = L('Controllo il codice…', 'Checking the code…');
   try {
     await activatePro(code);
@@ -3382,6 +3384,7 @@ const I18N_EN = {
   'night.title': '🎛 Build the night', 'night.go': '🎛 Build the night', 'night.len': 'Length of the night', 'night.per': 'How long you play each track, on average',
   'night.lead': 'Set Builder picks the best tracks among all those loaded (set and reserve) and orders them following the <b>night shape</b> chosen above. The others stay in the reserve.',
   'night.must': '📌 Must-play tracks <small>that have to be in the set</small>', 'night.search': 'Search by title or artist…',
+  'pro.how': 'After purchase the code appears right on the page: press <b>Copy</b> and paste it below. You can also find it by opening the link you get by email.',
   'pro.have': 'Already have a code?', 'pro.ph': 'Activation code', 'pro.activate': 'Activate',
   'pro.on': '✓ Pro active on this device. Thanks for your support!',
   'tagline': 'Build the perfect running order for your DJ set',
