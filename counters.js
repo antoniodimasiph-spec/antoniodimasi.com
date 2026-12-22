@@ -43,7 +43,7 @@
   }
   window.adChannel = countChannel;   // the app calls it when tracks are loaded
   countChannel('src');
-  document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('a[href*="lemonsqueezy.com/checkout"]')) countChannel('buy'); });
+  document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('a[href*="lemonsqueezy.com/checkout"], a[href*="buy.polar.sh"]')) countChannel('buy'); });
 
   // where the numbers go: the page's #liveStats spot (hero on the site, under the header in the app)
   let box = null;
