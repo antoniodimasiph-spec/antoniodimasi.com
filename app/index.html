@@ -584,7 +584,7 @@
   </div>
 
   <footer class="copy" data-i18n="copy">© 2026 Antonio Dimasi · Set Builder · Tutti i diritti riservati.</footer>
-  <p class="privacy" data-i18n="privacy">🔒 Privacy: nessun cookie e nessun dato personale. I brani restano sul tuo computer: l'analisi avviene nel browser. Contiamo solo in forma anonima le visite e quante volte vengono usate le funzioni (numeri totali, senza nomi né brani). I pagamenti della Pro sono gestiti da Lemon Squeezy; se scrivi all'assistenza, la tua email serve solo per risponderti.</p>
+  <p class="privacy" data-i18n="privacy">🔒 Privacy: nessun cookie e nessun dato personale. I brani restano sul tuo computer: l'analisi avviene nel browser. Contiamo solo in forma anonima le visite e quante volte vengono usate le funzioni e il canale di provenienza, per esempio YouTube (numeri totali, senza nomi né brani). I pagamenti della Pro sono gestiti da Lemon Squeezy; se scrivi all'assistenza, la tua email serve solo per risponderti.</p>
 </div>
 
 <dialog class="guide" id="guide" aria-labelledby="guideTitle">
@@ -1265,6 +1265,7 @@ function addFiles(files, opts = {}) {
   const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|wav|flac|m4a|aac|ogg|aif|aiff)$/i.test(f.name));
   if (!list.length) { setStatus(L('Nessun file audio riconosciuto.', 'No audio files recognised.')); return; }
   track('load');
+  if (window.adChannel) window.adChannel('load');   // counters.js: which channel brought them
   let added = 0, relinked = 0;
   for (const file of list) {
     const existing = state.tracks.find(t => sameFile(t, file));
@@ -3377,7 +3378,7 @@ const I18N_EN = {
   'pro.help': 'Problems with the purchase or the code? <a href="#support" id="proHelp">Write to support</a>.',
   'byline': 'by Antonio Dimasi',
   'copy': '© 2026 Antonio Dimasi · Set Builder · All rights reserved.',
-  'privacy': '🔒 Privacy: no cookies and no personal data. Your tracks stay on your computer: the analysis runs in the browser. We only count, anonymously, visits and how often each feature is used (totals only, no names or tracks). Pro payments are handled by Lemon Squeezy; if you write to support, your email is only used to reply to you.',
+  'privacy': '🔒 Privacy: no cookies and no personal data. Your tracks stay on your computer: the analysis runs in the browser. We only count, anonymously, visits, how often each feature is used and the channel people come from, such as YouTube (totals only, no names or tracks). Pro payments are handled by Lemon Squeezy; if you write to support, your email is only used to reply to you.',
   'guide.title': 'How to use Set Builder', 'guide.close': 'Close the guide',
   'cmp.close': 'Close the comparison', 'cmp.a': '● Set A', 'cmp.b': '● Set B',
   'nudge.back': '◀ 1 beat', 'nudge.back.t': 'Move the second track one beat back',
