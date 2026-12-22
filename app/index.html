@@ -584,7 +584,7 @@
   </div>
 
   <footer class="copy" data-i18n="copy">© 2026 Antonio Dimasi · Set Builder · Tutti i diritti riservati.</footer>
-  <p class="privacy" data-i18n="privacy">🔒 Privacy: nessun cookie e nessun dato personale. I brani restano sul tuo computer: l'analisi avviene nel browser. Contiamo solo in forma anonima le visite e quante volte vengono usate le funzioni e il canale di provenienza, per esempio YouTube (numeri totali, senza nomi né brani). I pagamenti della Pro sono gestiti da Lemon Squeezy; se scrivi all'assistenza, la tua email serve solo per risponderti.</p>
+  <p class="privacy" data-i18n="privacy">🔒 Privacy: nessun cookie e nessun dato personale. I brani restano sul tuo computer: l'analisi avviene nel browser. Contiamo solo in forma anonima le visite e quante volte vengono usate le funzioni e il canale di provenienza, per esempio YouTube (numeri totali, senza nomi né brani). I pagamenti della Pro sono gestiti da Polar o Lemon Squeezy; se scrivi all'assistenza, la tua email serve solo per risponderti.</p>
 </div>
 
 <dialog class="guide" id="guide" aria-labelledby="guideTitle">
@@ -2435,7 +2435,17 @@ function openSupport(topic) {
 
 
 // ===================== Pro & import from DJ apps =====================
-// Pro is a one-time purchase: Lemon Squeezy sells it and issues a license key, which is activated here once per device.
+// Pro is a one-time purchase: the shop sells it and issues a license key, which is activated here once per device.
+// The shop moves from Lemon Squeezy (closes on 31 March 2027) to Polar. Keys of both shops are accepted;
+// «Acquista» goes to Lemon Squeezy until POLAR.live is true.
+const POLAR = {
+  live: false,   // true once Polar has approved the account: «Acquista» then opens buyUrl
+  org: '3ab486d3-ab5f-4a62-a851-af423dd6c9f9',       // organization "Antonio Dimasi"
+  benefit: 'c3d365e5-efb5-45c6-a5e7-2e0df2bd263e',   // benefit "Set Builder Pro license key" (3 activations): keys of other products are refused
+  buyUrl: 'https://buy.polar.sh/polar_cl_J1OOMcmkxzFdCCUFVEr1xhwI4NO5Np6Xl7B0f3ogZTU',
+  api: 'https://api.polar.sh/v1/customer-portal/license-keys/',
+};
+const LEMON_END = Date.UTC(2027, 2, 31);   // from here on the old keys can't be checked any more
 const PRO = {
   buyUrl: 'https://antoniodimasi.lemonsqueezy.com/checkout/buy/ec13cfdf-f0f7-4e26-8500-62e44bdfce88',
   storeLive: true,     // true once Lemon Squeezy has approved the store: until then «Acquista» shows «disponibile a breve»
@@ -2452,7 +2462,27 @@ async function licenseCall(action, params) {
   const r = await fetch(PRO.api + action, { method: 'POST', headers: { Accept: 'application/json' }, body: new URLSearchParams(params) });
   return r.json().catch(() => ({}));
 }
+async function polarCall(action, params) {
+  const r = await fetch(POLAR.api + action, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ organization_id: POLAR.org, ...params }) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+// true = activated, false = Polar doesn't know this key (it may be an old Lemon Squeezy one)
+async function activatePolar(code) {
+  const { status, body } = await polarCall('activate', { key: code, label: 'Set Builder · ' + new Date().toISOString().slice(0, 10) });
+  if (status === 404 || status === 422) return false;
+  if (status === 403) throw new Error(/revoked|disabled|expired/i.test(JSON.stringify(body)) ? 'invalid' : 'limit');
+  if (status !== 200) throw new Error('network');
+  if (!body.license_key || body.license_key.benefit_id !== POLAR.benefit) {   // key of another product: give the activation back
+    polarCall('deactivate', { key: code, activation_id: body.id }).catch(() => {});
+    throw new Error('invalid');
+  }
+  store(PRO.store, { ok: true, shop: 'polar', code, instance: body.id, checked: Date.now() });
+  track('pro_on');
+  return true;
+}
 async function activatePro(code) {
+  if (await activatePolar(code)) return;
+  if (Date.now() >= LEMON_END) throw new Error('invalid');
   const j = await licenseCall('activate', { license_key: code, instance_name: 'Set Builder · ' + new Date().toISOString().slice(0, 10) });
   if (!j.activated) throw new Error(j.error || 'invalid');
   if (!j.meta || j.meta.product_id !== PRO.productId || j.meta.store_id !== PRO.storeId || (j.license_key && j.license_key.test_mode && !PRO.allowTest)) {
@@ -2467,7 +2497,15 @@ async function activatePro(code) {
 async function recheckPro() {
   const p = proState();
   if (!p || !p.ok || Date.now() - p.checked < 7 * 864e5) return;
+  if (p.shop !== 'polar' && Date.now() > LEMON_END - 14 * 864e5) return;   // Lemon Squeezy is closing: whoever has Pro keeps it
   try {
+    if (p.shop === 'polar') {
+      const { status, body } = await polarCall('validate', { key: p.code, activation_id: p.instance, benefit_id: POLAR.benefit });
+      if (status === 404 && body.error === 'ResourceNotFound') store(PRO.store, { ...p, ok: false });
+      else if (status === 200) store(PRO.store, { ...p, checked: Date.now() });
+      renderPro();
+      return;
+    }
     const j = await licenseCall('validate', p.instance ? { license_key: p.code, instance_id: p.instance } : { license_key: p.code });
     if (j.valid === false) store(PRO.store, { ...p, ok: false });
     else if (j.valid) store(PRO.store, { ...p, checked: Date.now() });
@@ -2479,7 +2517,7 @@ function renderPro() {
   $('#proBtn').classList.toggle('on', on);
   $('#proBtn').textContent = on ? L('⭐ Pro attivo', '⭐ Pro active') : L('⭐ Set Builder Pro · 9,90 €', '⭐ Set Builder Pro · €9.90');
   $('#proActivateBox').hidden = on; $('#proOnBox').hidden = !on;
-  const buy = PRO.storeLive ? PRO.buyUrl : '';
+  const buy = POLAR.live ? POLAR.buyUrl : PRO.storeLive ? PRO.buyUrl : '';
   $('#proBuy').hidden = on || !buy; if (buy) $('#proBuy').href = buy;
   $('#proSoon').hidden = on || !!buy;
 }
@@ -3378,7 +3416,7 @@ const I18N_EN = {
   'pro.help': 'Problems with the purchase or the code? <a href="#support" id="proHelp">Write to support</a>.',
   'byline': 'by Antonio Dimasi',
   'copy': '© 2026 Antonio Dimasi · Set Builder · All rights reserved.',
-  'privacy': '🔒 Privacy: no cookies and no personal data. Your tracks stay on your computer: the analysis runs in the browser. We only count, anonymously, visits, how often each feature is used and the channel people come from, such as YouTube (totals only, no names or tracks). Pro payments are handled by Lemon Squeezy; if you write to support, your email is only used to reply to you.',
+  'privacy': '🔒 Privacy: no cookies and no personal data. Your tracks stay on your computer: the analysis runs in the browser. We only count, anonymously, visits, how often each feature is used and the channel people come from, such as YouTube (totals only, no names or tracks). Pro payments are handled by Polar or Lemon Squeezy; if you write to support, your email is only used to reply to you.',
   'guide.title': 'How to use Set Builder', 'guide.close': 'Close the guide',
   'cmp.close': 'Close the comparison', 'cmp.a': '● Set A', 'cmp.b': '● Set B',
   'nudge.back': '◀ 1 beat', 'nudge.back.t': 'Move the second track one beat back',
