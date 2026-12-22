@@ -15,6 +15,36 @@
   const page = location.pathname.startsWith('/app') ? 'app' : 'site';
   const stats = { site: null, app: null, online: null, onlineApp: null };
 
+  // ---- which channel people come from (youtube, tiktok…): daily totals only, no personal data ----
+  // Links carry ?da=<channel>, e.g. antoniodimasi.com/app/?da=tiktok ; without it the referring site is used when known.
+  // The channel is remembered only until the tab is closed (sessionStorage). Totals are shown in /statistiche/.
+  const CHANNELS = ['youtube', 'tiktok', 'instagram', 'facebook', 'reddit', 'newsletter', 'messaggi'];
+  function findChannel() {
+    const q = new URLSearchParams(location.search), da = (q.get('da') || '').toLowerCase();
+    if (q.has('da')) {   // clean the address, so a link copied from here doesn't carry the channel along
+      q.delete('da');
+      try { history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {}
+    }
+    if (CHANNELS.includes(da)) return da;
+    let host = '';
+    try { host = new URL(document.referrer).hostname; } catch (e) {}
+    const m = host.match(/(?:^|\.)(youtube|tiktok|instagram|facebook|reddit)\.com$/);
+    return m ? m[1] : host === 'youtu.be' ? 'youtube' : null;
+  }
+  let channel = findChannel();
+  try { if (channel) sessionStorage.setItem('ad:da', channel); else channel = sessionStorage.getItem('ad:da'); } catch (e) {}
+  if (!CHANNELS.includes(channel)) channel = null;
+  // what: src = visit, load = tracks loaded in the app, buy = click on "buy Pro"; once a day per browser and channel
+  function countChannel(what) {
+    if (!channel || !/(^|\.)antoniodimasi\.com$/.test(location.hostname)) return;
+    const e = what + '_' + channel, k = 'ad:ev:' + e, day = new Date().toISOString().slice(0, 10);
+    try { if (localStorage.getItem(k) === day) return; localStorage.setItem(k, day); } catch (err) {}
+    fetch(SUPABASE_URL + '/rest/v1/rpc/event', { method: 'POST', keepalive: true, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ e }) }).catch(() => {});
+  }
+  window.adChannel = countChannel;   // the app calls it when tracks are loaded
+  countChannel('src');
+  document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('a[href*="lemonsqueezy.com/checkout"]')) countChannel('buy'); });
+
   // where the numbers go: the page's #liveStats spot (hero on the site, under the header in the app)
   let box = null;
   function mount() {
