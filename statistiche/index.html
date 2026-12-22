@@ -81,6 +81,11 @@
       <p class="note">Ogni browser conta ogni funzione al massimo 20 volte al giorno. I conteggi partono dal giorno in cui sono stati attivati.</p>
     </div>
     <div class="panel">
+      <h2>Da dove arrivano <span class="note" id="chRange"></span></h2>
+      <table><thead><tr><th>Canale</th><th class="n">Visite</th><th class="n">Brani caricati</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="channels"></tbody></table>
+      <p class="note">Vale il periodo scelto sopra. Ogni browser conta una volta al giorno per canale. Chi arriva senza un link con <code>?da=</code> può non comparire qui.</p>
+    </div>
+    <div class="panel">
       <h2>Giorno per giorno</h2>
       <table><thead><tr><th>Giorno</th><th class="n">Brani caricati</th><th class="n">Passaggi ascoltati</th><th class="n">Esportazioni</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="days"></tbody></table>
     </div>
@@ -99,14 +104,20 @@ const LABELS = {
   export: 'Esportazioni (cartella, M3U, CSV, copia)', save: 'Scalette salvate', compare: 'Confronti tra scalette',
   pro_open: 'Finestra Pro aperta', buy_click: 'Clic su «Acquista Pro»', pro_on: 'Pro attivate con un codice', support: 'Richieste di assistenza',
 };
+const CHANNELS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', reddit: 'Reddit', newsletter: 'Newsletter', messaggi: 'Messaggi ai DJ' };
 const $ = s => document.querySelector(s);
 let data = [], days = 7;
 const fmtDay = d => new Date(d + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit' });
 
 async function load(pass) {
-  const r = await rpc('event_stats', { p_pass: pass });
-  if (!r.ok) throw new Error(r.status === 400 || r.status === 401 || r.status === 403 ? 'denied' : 'server');   // wrong word → the function refuses
-  const rows = await r.json();
+  const rows = [];
+  for (let from = 0; ; from += 1000) {   // Supabase returns at most 1000 rows at a time
+    const r = await rpc('event_stats?limit=1000&offset=' + from, { p_pass: pass });
+    if (!r.ok) throw new Error(r.status === 400 || r.status === 401 || r.status === 403 ? 'denied' : 'server');   // wrong word → the function refuses
+    const part = await r.json();
+    rows.push(...part);
+    if (part.length < 1000) break;
+  }
   const hits = await (await fetch(URL_BASE + 'page_hits?select=page,hits', { headers: H })).json();
   return { rows, hits };
 }
@@ -115,8 +126,11 @@ function render() {
   const fromStr = from.toISOString().slice(0, 10);
   const tot = {};
   data.filter(r => r.day >= fromStr).forEach(r => { tot[r.event] = (tot[r.event] || 0) + Number(r.n); });
-  const max = Math.max(1, ...Object.values(tot));
+  const max = Math.max(1, ...Object.keys(LABELS).map(k => tot[k] || 0));
   $('#rows').innerHTML = Object.keys(LABELS).map(k => `<tr><td>${LABELS[k]}</td><td class="n">${tot[k] || 0}</td><td><div class="bar" style="width:${(tot[k] || 0) / max * 100}%"></div></td></tr>`).join('');
+  $('#chRange').textContent = days === 1 ? '· oggi' : `· ultimi ${days} giorni`;
+  $('#channels').innerHTML = Object.keys(CHANNELS).sort((a, b) => (tot['src_' + b] || 0) - (tot['src_' + a] || 0))
+    .map(c => `<tr><td>${CHANNELS[c]}</td><td class="n">${tot['src_' + c] || 0}</td><td class="n">${tot['load_' + c] || 0}</td><td class="n">${tot['buy_' + c] || 0}</td></tr>`).join('');
   const byDay = {};
   data.forEach(r => { (byDay[r.day] = byDay[r.day] || {})[r.event] = Number(r.n); });
   const list = Object.keys(byDay).sort().reverse().slice(0, 30);
