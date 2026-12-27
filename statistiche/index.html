@@ -82,7 +82,7 @@
     </div>
     <div class="panel">
       <h2>Da dove arrivano <span class="note" id="chRange"></span></h2>
-      <table><thead><tr><th>Canale</th><th class="n">Visite</th><th class="n">Brani caricati</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="channels"></tbody></table>
+      <table><thead><tr><th>Canale</th><th class="n">Visite</th><th class="n">Prove esempio</th><th class="n">Brani caricati</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="channels"></tbody></table>
       <p class="note">Vale il periodo scelto sopra. Ogni browser conta una volta al giorno per canale. Chi arriva senza un link con <code>?da=</code> può non comparire qui.</p>
     </div>
     <div class="panel">
@@ -99,7 +99,7 @@ const KEY = 'sb_publishable_hq5RvqKNNfexKBKNC7imTg_Sky9PjPo';
 const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const rpc = (fn, body) => fetch(URL_BASE + 'rpc/' + fn, { method: 'POST', headers: H, body: JSON.stringify(body || {}) });
 const LABELS = {
-  load: 'Brani caricati (trascinati o scelti)', import: 'Importazioni da rekordbox (Pro)', folder: 'Cartelle caricate (Pro)',
+  demo: 'Prove con il set di esempio', load: 'Brani caricati (trascinati o scelti)', import: 'Importazioni da rekordbox (Pro)', folder: 'Cartelle caricate (Pro)',
   night: 'Serate create in automatico (Pro)', fix: 'Passaggi critici sistemati (Pro)', preview: 'Passaggi ascoltati 🎧',
   export: 'Esportazioni (cartella, M3U, CSV, copia)', save: 'Scalette salvate', compare: 'Confronti tra scalette',
   pro_open: 'Finestra Pro aperta', buy_click: 'Clic su «Acquista Pro»', pro_on: 'Pro attivate con un codice', support: 'Richieste di assistenza',
@@ -130,7 +130,7 @@ function render() {
   $('#rows').innerHTML = Object.keys(LABELS).map(k => `<tr><td>${LABELS[k]}</td><td class="n">${tot[k] || 0}</td><td><div class="bar" style="width:${(tot[k] || 0) / max * 100}%"></div></td></tr>`).join('');
   $('#chRange').textContent = days === 1 ? '· oggi' : `· ultimi ${days} giorni`;
   $('#channels').innerHTML = Object.keys(CHANNELS).sort((a, b) => (tot['src_' + b] || 0) - (tot['src_' + a] || 0))
-    .map(c => `<tr><td>${CHANNELS[c]}</td><td class="n">${tot['src_' + c] || 0}</td><td class="n">${tot['load_' + c] || 0}</td><td class="n">${tot['buy_' + c] || 0}</td></tr>`).join('');
+    .map(c => `<tr><td>${CHANNELS[c]}</td><td class="n">${tot['src_' + c] || 0}</td><td class="n">${tot['demo_' + c] || 0}</td><td class="n">${tot['load_' + c] || 0}</td><td class="n">${tot['buy_' + c] || 0}</td></tr>`).join('');
   const byDay = {};
   data.forEach(r => { (byDay[r.day] = byDay[r.day] || {})[r.event] = Number(r.n); });
   const list = Object.keys(byDay).sort().reverse().slice(0, 30);
