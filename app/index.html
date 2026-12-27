@@ -236,6 +236,10 @@
   .noAudio { color: var(--warn); }
   .relink { border: 1px dashed var(--warn); color: var(--text); }
   .relink .btn { margin-top: 10px; }
+  .demoStart { text-align: center; margin: -2px 0 18px; } .demoStart small { display: block; color: var(--muted); margin-top: 7px; }
+  .demoStart[hidden], .demoBox[hidden] { display: none; }
+  .demoBox { border-color: rgba(255,61,127,.5); scroll-margin-top: 12px; } .demoBox p { margin: 0 0 10px; line-height: 1.5; } .demoNote { color: var(--muted); }
+  .demoBtns { display: flex; gap: 8px; flex-wrap: wrap; }
   .importBar { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: -4px 0 16px; }
   .proTag { display: inline-block; background: linear-gradient(90deg, #f59e0b, #ec4899); color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; }
   #proBtn.on { border-color: var(--ok); color: var(--ok); }
@@ -436,6 +440,10 @@
     <input id="fileInput" type="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg" multiple hidden>
     <div id="status"></div>
   </div>
+  <div class="demoStart" id="demoStart">
+    <button class="btn" type="button" id="demoBtn" data-i18n="demo.btn">▶ Prova con un set di esempio</button>
+    <small data-i18n="demo.sub">Un clic, senza caricare niente. Funziona anche dal telefono.</small>
+  </div>
   <div class="importBar">
     <button class="btn ghost sm" type="button" id="importBtn"><span data-i18n="imp.btn">📥 Importa dal tuo software DJ</span> <span class="proTag">PRO</span></button>
     <button class="btn ghost sm" type="button" id="folderLoadBtn"><span data-i18n="fl.btn">📂 Carica una cartella</span> <span class="proTag">PRO</span></button>
@@ -499,6 +507,7 @@
       </div>
     </div>
 
+    <div class="panel demoBox" id="demoBox" hidden></div>
     <div class="stats" id="stats"></div>
 
     <div class="panel" id="chart">
@@ -1223,6 +1232,7 @@ function store(key, val) { try { if (val === undefined) return JSON.parse(localS
 function savePrefs() { store('setflow:prefs', { shape: state.shape, weights: state.weights, keyLock: state.keyLock, volume: state.volume, lang: state.lang, mixBars: state.mixBars }); }
 function cacheKey(t) { return `setflow:v2:${t.fileName}:${t.size}:${t.lastModified}`; }
 function saveTrack(t) {
+  if (t.demo) return;
   store(cacheKey(t), {
     duration: t.duration, bpmAuto: t.bpmAuto, bpmConf: t.bpmConf, flux: t.flux,
     keyAuto: t.keyAuto, keyConf: t.keyConf, loud: t.loud, cent: t.cent,
@@ -1252,6 +1262,7 @@ try {   // forget the per-feature caps of past days
 } catch (e) {}
 function track(e) {
   if (!/(^|\.)antoniodimasi\.com$/.test(location.hostname)) return;
+  if (isDemo() && !['demo', 'pro_open', 'buy_click', 'pro_on', 'support'].includes(e)) return;   // playing with the example is not real use
   try {
     const k = 'setbuilder:ev:' + today() + ':' + e, n = +(localStorage.getItem(k) || 0);
     if (n >= 20) return;
@@ -1266,6 +1277,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 function addFiles(files, opts = {}) {
   const list = [...files].filter(f => /^audio\//.test(f.type) || /\.(mp3|wav|flac|m4a|aac|ogg|aif|aiff)$/i.test(f.name));
   if (!list.length) { setStatus(L('Nessun file audio riconosciuto.', 'No audio files recognised.')); return; }
+  clearDemo();
   track('load');
   if (window.adChannel) window.adChannel('load');   // counters.js: which channel brought them
   let added = 0, relinked = 0;
@@ -1677,6 +1689,7 @@ function render() {
   const empty = !state.order.length;
   ['#optimizeBtn', '#bpmSortBtn', '#csvBtn', '#m3uBtn', '#folderBtn', '#txtBtn', '#resetBtn'].forEach(s => { $(s).disabled = empty && s !== '#resetBtn' ? true : !state.tracks.length; });
   renderControls();
+  renderDemo();
   renderStats();
   renderChart();
   renderSetList();
@@ -1686,7 +1699,7 @@ function render() {
 
 function renderPending() {
   const items = state.tracks.filter(t => t.status !== 'done');
-  const silent = state.tracks.filter(t => t.status === 'done' && !t.file).length;
+  const silent = state.tracks.filter(t => t.status === 'done' && !t.file && !t.demo).length;
   $('#pendingBox').innerHTML = (silent ? `<div class="panel relink">🔇 ${L(`<b>${silent} tracce senza audio.</b> La scaletta è completa, ma per ascoltarle (▶ e 🎧) trascina di nuovo i loro file nel riquadro in alto: verranno ricollegate da sole, senza rifare l'analisi e senza cambiare l'ordine.`, `<b>${silent} tracks without audio.</b> The set is complete, but to listen (▶ and 🎧) drag their files into the box at the top again: they'll be relinked automatically, without re-analysing and without changing the order.`)}${window.showDirectoryPicker && !(window.claude && window.claude.use) ? `<div><button class="btn ghost sm" type="button" id="linkFolderBtn">${L('📂 Collega la cartella della musica', '📂 Link the music folder')}</button></div>` : ''}</div>` : '') +
     (items.length ? `<div class="panel">${items.map(t =>
     `<div class="pending ${t.status === 'error' ? 'err' : ''}">${t.status === 'analyzing' ? L('⏳ In analisi', '⏳ Analysing') : t.status === 'queued' ? L('• In coda', '• Queued') : '⚠ ' + esc(t.error)} — ${esc(t.fileName)}</div>`).join('')}</div>` : '');
@@ -1767,7 +1780,7 @@ function renderSetList() {
       <span class="handle" title="${L('Trascina per spostare', 'Drag to move')}">⋮⋮</span>
       <span class="num">${p + 1}</span>
       <button class="iconbtn" data-act="play" title="${L('Ascolta', 'Listen')}">▶</button>
-      <div class="title"><b title="${esc(t.fileName)}">${esc(t.title)}${t.id === state.pinFirst ? `<span class="pinTag">${L('🎬 apertura fissa', '🎬 fixed opener')}</span>` : ''}${t.id === state.pinLast ? `<span class="pinTag">${L('🏁 chiusura fissa', '🏁 fixed closer')}</span>` : ''}${t.must ? `<span class="mustTag">📌 ${L('obbligatorio', 'must-play')}</span>` : ''}</b><small>${esc(t.artist || '—')} · ${fmtTime(t.duration)}${t.file ? '' : ` · <span class="noAudio">${L('🔇 audio da ricollegare', '🔇 audio to relink')}</span>`}</small></div>
+      <div class="title"><b title="${esc(t.fileName)}">${esc(t.title)}${t.id === state.pinFirst ? `<span class="pinTag">${L('🎬 apertura fissa', '🎬 fixed opener')}</span>` : ''}${t.id === state.pinLast ? `<span class="pinTag">${L('🏁 chiusura fissa', '🏁 fixed closer')}</span>` : ''}${t.must ? `<span class="mustTag">📌 ${L('obbligatorio', 'must-play')}</span>` : ''}</b><small>${esc(t.artist || '—')} · ${fmtTime(t.duration)}${t.file || t.demo ? '' : ` · <span class="noAudio">${L('🔇 audio da ricollegare', '🔇 audio to relink')}</span>`}</small></div>
       <div class="bpm"><input type="number" step="0.1" min="40" max="220" value="${t.bpm || ''}" data-act="bpm" title="BPM"><button class="mini" data-act="x2" title="${L('Raddoppia', 'Double')}">×2</button><button class="mini" data-act="d2" title="${L('Dimezza', 'Halve')}">÷2</button>${t.bpmEdited && t.bpm !== t.bpmAuto ? `<button class="mini" data-act="resetBpm" title="${L('Torna al BPM rilevato', 'Back to the detected BPM')} (${t.bpmAuto})">↺</button>` : ''}${lowBpm ? `<span class="low" title="${L('Rilevamento incerto: controlla', 'Uncertain detection: check it')}">?</span>` : ''}</div>
       <div class="keycell">${keySelect(t)}${lowKey ? `<span class="low">${L('tonalità incerta', 'uncertain key')}</span>` : ''}</div>
       <div class="energy" title="${L('Energia stimata (1-10), relativa alle tracce caricate', 'Estimated energy (1-10), relative to the loaded tracks')}"><div class="bar"><i style="width:${t.energy * 10}%"></i></div><span>${t.energy.toFixed(1)}</span></div>
@@ -1842,6 +1855,7 @@ function onAction(e) {
   if (e.type === 'click' && ['bpm', 'key', 'genre'].includes(act)) return;
   switch (act) {
     case 'play':
+      if (t.demo) { demoNoAudio(); break; }
       if (!t.file) { setStatus(L(`Per ascoltare «${t.title}» trascina di nuovo il suo file nel riquadro in alto.`, `To listen to «${t.title}» drag its file into the box at the top again.`)); window.scrollTo({ top: 0, behavior: 'smooth' }); break; }
       playTrack(t); break;
     case 'x2': case 'd2':
@@ -1991,6 +2005,7 @@ function planMix(bufA, bufB, bpmA, bpmB, bars) {
 // started on one of A's beats, brought in with its bass cut, then the basses are swapped.
 async function previewTransition(a, b, shift = 0) {
   if (a.file && b.file && !shift) track('preview');
+  if (a.demo) { demoNoAudio(); return; }
   if (!a.file || !b.file) {
     setStatus(L('Per ascoltare il passaggio trascina di nuovo i file delle due tracce nel riquadro in alto.', 'To hear the transition drag the files of both tracks into the box at the top again.'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2267,6 +2282,7 @@ async function buildZip(entries, onProgress) {
 $('#folderBtn').addEventListener('click', async () => {
   const order = state.order.map(byId);
   if (!order.length) return;
+  if (isDemo()) { demoNoAudio(); return; }
   track('export');
   const missing = order.filter(t => !t.file);
   if (missing.length) {
@@ -2851,6 +2867,7 @@ async function startImport(input) {
   $('#importDlg').showModal();
 }
 function importTracks(list) {
+  clearDemo();
   track('import');
   let added = 0, skipped = 0;
   const library = list.tracks.length > LIBRARY_MIN;
@@ -3139,6 +3156,75 @@ $('#installBtn').addEventListener('click', async () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 
+// ===================== Example set =====================
+// For whoever arrives without tracks at hand (e.g. from a phone): ten invented tracks, no audio, first in random order
+// and then sorted by the real optimizer. They are never saved, and don't count as use of the features.
+const isDemo = () => state.tracks.some(t => t.demo);
+let demoStart = null;   // score before sorting
+const DEMO_TRACKS = [   // title, artist, BPM, Camelot, loudness, movement, brightness (relative), length, in the set
+  ['Apnea', 'Costa Nord', 126, '10A', .9, .8, .6, 372, 1], ['Prima Luce', 'Aria Bassa', 118, '7A', -1.7, -1.5, -1.1, 401, 1],
+  ['Ferro e Neon', 'Vico Otto', 128, '11A', 1.6, 1.5, 1.2, 355, 1], ['Marea', 'Lido Sette', 120, '8A', -1.2, -.9, -1, 388, 1],
+  ['Ultima Corsa', 'Notturno 31', 124, '9A', .1, -.1, .1, 415, 1], ['Terrazza', 'Aria Bassa', 121, '8B', -.8, -.6, -.3, 367, 1],
+  ['Sottopelle', 'Vico Otto', 127, '10A', 1.2, 1.3, .9, 349, 1], ['Via del Porto', 'Lido Sette', 122, '9A', -.4, -.3, -.2, 394, 1],
+  ['Doppio Fondo', 'Costa Nord', 125, '2B', .5, .5, .3, 362, 1], ['Controvento', 'Notturno 31', 124, '9B', .3, .2, .5, 378, 1],
+  ['Ponte Levatoio', 'Aria Bassa', 125, '10A', .5, .4, .3, 381, 0], ['Sala Macchine', 'Vico Otto', 127, '11A', 1.3, 1.2, 1, 358, 0],
+];
+function setScore() {
+  const o = state.order.map(byId);
+  if (o.length < 2) return 0;
+  let q = 0;
+  for (let i = 0; i + 1 < o.length; i++) q += transInfo(o[i], o[i + 1]).quality;
+  return Math.round(clamp(100 - q / (o.length - 1) * 40, 0, 100));
+}
+function loadDemo() {
+  if (state.tracks.length) return;
+  track('demo');
+  if (window.adChannel) window.adChannel('demo');   // counters.js: which channel brought them
+  for (const [title, artist, bpm, cam, loud, flux, cent, duration, inSet] of DEMO_TRACKS) {
+    const key = camelotToKey(parseInt(cam, 10), cam.slice(-1));
+    const t = { id: nextId++, demo: true, file: null, url: null, status: 'done', inSet: !!inSet, fileName: `${artist} - ${title}`, size: null, lastModified: null,
+      artist, title, duration, genre: '', bpm, bpmAuto: bpm, bpmPrecise: bpm, bpmConf: 1, keyAuto: key, keyConf: 1, keyAlgo: KEY_ALGO, loud, flux, cent };
+    setKey(t, key.pc, key.mode);
+    state.tracks.push(t);
+  }
+  state.order = state.tracks.filter(t => t.inSet).map(t => t.id);
+  recomputeEnergy();
+  demoStart = setScore();
+  setStatus('');
+  render();
+  $('#demoBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function clearDemo() {
+  if (!isDemo()) return;
+  stopAll();
+  state.tracks = []; state.order = []; state.pinFirst = state.pinLast = null; demoStart = null;
+}
+function renderDemo() {
+  $('#demoStart').hidden = !!state.tracks.length;
+  const box = $('#demoBox'), on = isDemo();
+  box.hidden = !on;
+  if (!on) { box.innerHTML = ''; return; }
+  const now = setScore(), better = now > demoStart;
+  box.innerHTML = better
+    ? `<p>✨ ${L(`<b>Da ${demoStart} a ${now} su 100.</b> Stessi brani, ordine diverso. Qui sotto trovi la curva dell'energia e, tra un brano e l'altro, i passaggi puliti e quelli da curare.`, `<b>From ${demoStart} to ${now} out of 100.</b> Same tracks, different order. Below you'll find the energy curve and, between one track and the next, which transitions are clean and which need care.`)}</p>
+       <p class="demoNote">${L('Ora prova con i tuoi brani: è gratis. Se sono sul computer, apri lì <b>antoniodimasi.com/app</b>', 'Now try it with your own tracks: it’s free. If they are on your computer, open <b>antoniodimasi.com/app</b> there')}</p>
+       <div class="demoBtns"><button class="btn" type="button" data-demo="load">${L('🎵 Carica i tuoi brani', '🎵 Load your tracks')}</button><button class="btn ghost" type="button" data-demo="close">${L('Chiudi l’esempio', 'Close the example')}</button></div>`
+    : `<p>🎧 ${L(`<b>Set di esempio:</b> ${state.order.length} brani inventati, in ordine sparso. Punteggio: <b>${now} su 100</b>.`, `<b>Example set:</b> ${state.order.length} invented tracks, in random order. Score: <b>${now} out of 100</b>.`)}</p>
+       <div class="demoBtns"><button class="btn" type="button" data-demo="sort">${L('✨ Mettili in ordine', '✨ Put them in order')}</button><button class="btn ghost" type="button" data-demo="close">${L('Chiudi l’esempio', 'Close the example')}</button></div>`;
+}
+const demoNoAudio = () => {
+  setStatus(L('Il set di esempio non ha audio: carica i tuoi brani per ascoltare, salvare ed esportare.', 'The example set has no audio: load your own tracks to listen, save and export.'));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+$('#demoBtn').addEventListener('click', loadDemo);
+$('#demoBox').addEventListener('click', e => {
+  const b = e.target.closest('[data-demo]');
+  if (!b) return;
+  if (b.dataset.demo === 'sort') { optimize(); $('#demoBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  else if (b.dataset.demo === 'load') $('#fileInput').click();   // the example goes away once the files are chosen
+  else { clearDemo(); setStatus(''); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+
 // ===================== Saved scalette =====================
 const SETS_KEY = 'setflow:sets';
 const LOCALE = () => state.lang === 'en' ? 'en-GB' : 'it-IT';
@@ -3167,6 +3253,7 @@ function armed(btn, label, idle) {
 }
 
 function saveCurrentSet() {
+  if (isDemo()) { demoNoAudio(); return; }
   const btn = $('#saveSetBtn');
   const done = state.tracks.filter(t => t.status === 'done');
   if (!done.length) { setStatus(L('Carica almeno una traccia prima di salvare.', 'Load at least one track before saving.')); return; }
@@ -3388,6 +3475,7 @@ const I18N_EN = {
   'pro.how': 'After purchase the code appears right on the page: press <b>Copy</b> and paste it below. You can also find it by opening the link you get by email.',
   'pro.have': 'Already have a code?', 'pro.ph': 'Activation code', 'pro.activate': 'Activate',
   'pro.on': '✓ Pro active on this device. Thanks for your support!',
+  'demo.btn': '▶ Try it with an example set', 'demo.sub': 'One click, nothing to upload. Works on your phone too.',
   'pro.keep': '<b>Keep your code</b>: if you clear your browser cookies and data, or change computer, you will need to enter it here again.',
   'tagline': 'Build the perfect running order for your DJ set',
   'howto': 'ⓘ How to use', 'install': '📲 Install the app',
