@@ -33,6 +33,9 @@
   .seg button.on { background: linear-gradient(90deg, var(--pink), var(--violet)); border-color: transparent; }
   .note { color: var(--muted); font-size: 13px; }
   h2 { font-size: 17px; margin: 0 0 12px; }
+  .open { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+  tr.tot td { font-weight: 700; } tr.sub td { opacity: .7; } tr.sub td:first-child { padding-left: 22px; } tr.sub[hidden] { display: none; }
+  @media (max-width: 520px) { table { font-size: 12px; } th, td { padding: 8px 3px; } th { font-size: 11px; overflow-wrap: anywhere; } tr.sub td:first-child { padding-left: 14px; } }
 </style>
 </head>
 <body>
@@ -86,8 +89,17 @@
       <p class="note">Vale il periodo scelto sopra. Ogni browser conta una volta al giorno per canale. Chi arriva senza un link con <code>?da=</code> può non comparire qui.</p>
     </div>
     <div class="panel">
-      <h2>Giorno per giorno</h2>
-      <table><thead><tr><th>Giorno</th><th class="n">Brani caricati</th><th class="n">Passaggi ascoltati</th><th class="n">Esportazioni</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="days"></tbody></table>
+      <h2>Andamento nel tempo</h2>
+      <div class="seg" id="span">
+        <button type="button" data-p="7d" class="on">7 giorni</button>
+        <button type="button" data-p="30d">30 giorni</button>
+        <button type="button" data-p="3m">3 mesi</button>
+        <button type="button" data-p="6m">6 mesi</button>
+        <button type="button" data-p="9m">9 mesi</button>
+        <button type="button" data-p="12m">1 anno</button>
+      </div>
+      <p class="note" id="spanNote"></p>
+      <table><thead><tr><th id="spanHead">Giorno</th><th class="n">Brani caricati</th><th class="n">Passaggi ascoltati</th><th class="n">Esportazioni</th><th class="n">Clic «Acquista»</th></tr></thead><tbody id="days"></tbody></table>
     </div>
     <p><button type="button" id="logout" style="background:var(--panel);border:1px solid var(--line)">Esci da questo dispositivo</button></p>
   </div>
@@ -102,7 +114,7 @@ const LABELS = {
   demo: 'Prove con il set di esempio', load: 'Brani caricati (trascinati o scelti)', import: 'Importazioni da rekordbox (Pro)', folder: 'Cartelle caricate (Pro)',
   night: 'Serate create in automatico (Pro)', fix: 'Passaggi critici sistemati (Pro)', preview: 'Passaggi ascoltati 🎧',
   export: 'Esportazioni (cartella, M3U, CSV, copia)', save: 'Scalette salvate', compare: 'Confronti tra scalette',
-  pro_open: 'Finestra Pro aperta', buy_click: 'Clic su «Acquista Pro»', pro_on: 'Pro attivate con un codice', support: 'Richieste di assistenza',
+  trial: 'Prova gratis «Sistema i passaggi critici»', trial_pro: 'Clic su «Scopri la Pro» dopo la prova', pro_open: 'Finestra Pro aperta', buy_click: 'Clic su «Acquista Pro»', pro_on: 'Pro attivate con un codice', support: 'Richieste di assistenza',
 };
 const CHANNELS = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook', reddit: 'Reddit', newsletter: 'Newsletter', messaggi: 'Messaggi ai DJ' };
 const $ = s => document.querySelector(s);
@@ -131,12 +143,57 @@ function render() {
   $('#chRange').textContent = days === 1 ? '· oggi' : `· ultimi ${days} giorni`;
   $('#channels').innerHTML = Object.keys(CHANNELS).sort((a, b) => (tot['src_' + b] || 0) - (tot['src_' + a] || 0))
     .map(c => `<tr><td>${CHANNELS[c]}</td><td class="n">${tot['src_' + c] || 0}</td><td class="n">${tot['demo_' + c] || 0}</td><td class="n">${tot['load_' + c] || 0}</td><td class="n">${tot['buy_' + c] || 0}</td></tr>`).join('');
-  const byDay = {};
-  data.forEach(r => { (byDay[r.day] = byDay[r.day] || {})[r.event] = Number(r.n); });
-  const list = Object.keys(byDay).sort().reverse().slice(0, 30);
-  $('#days').innerHTML = list.length ? list.map(d => { const x = byDay[d]; return `<tr><td>${fmtDay(d)}</td><td class="n">${x.load || 0}</td><td class="n">${x.preview || 0}</td><td class="n">${x.export || 0}</td><td class="n">${x.buy_click || 0}</td></tr>`; }).join('')
-    : '<tr><td colspan="5" class="note">Ancora nessun dato: i numeri arrivano appena qualcuno usa l’app.</td></tr>';
+  renderSpan();
 }
+// ---- trend: single days, weeks or months depending on the period; weeks and months open on a click to show their days ----
+let span = '7d';
+const COLS = ['load', 'preview', 'export', 'buy_click'];
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const noon = s => new Date(s + 'T12:00:00');
+function renderSpan() {
+  const from = noon(iso(new Date())), n = parseInt(span, 10), months = span.endsWith('m');
+  if (months) { const day = from.getDate(); from.setDate(1); from.setMonth(from.getMonth() - n); from.setDate(Math.min(day, new Date(from.getFullYear(), from.getMonth() + 1, 0).getDate()) + 1); }
+  else from.setDate(from.getDate() - (n - 1));
+  const start = iso(from), unit = span === '7d' ? 'day' : span === '30d' || span === '3m' ? 'week' : 'month';
+  const byDay = {};
+  data.filter(r => r.day >= start).forEach(r => { (byDay[r.day] = byDay[r.day] || {})[r.event] = Number(r.n); });
+  const groups = new Map();
+  Object.keys(byDay).sort().reverse().forEach(d => {
+    let key = d;
+    if (unit === 'week') { const m = noon(d); m.setDate(m.getDate() - (m.getDay() + 6) % 7); key = iso(m); }
+    if (unit === 'month') key = d.slice(0, 7);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(d);
+  });
+  const sum = days => COLS.map(c => days.reduce((a, d) => a + (byDay[d][c] || 0), 0));
+  const cells = v => v.map(x => `<td class="n">${x.toLocaleString('it-IT')}</td>`).join('');
+  const short = d => d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+  const name = key => {
+    if (unit === 'day') return fmtDay(key);
+    if (unit === 'month') return noon(key + '-01').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+    const end = noon(key); end.setDate(end.getDate() + 6);
+    return short(noon(key)) + ' – ' + short(end);
+  };
+  let h = '';
+  groups.forEach((days, key) => {
+    h += unit === 'day' ? `<tr><td>${name(key)}</td>${cells(sum(days))}</tr>`
+      : `<tr class="grp"><td><button type="button" class="open" data-g="${key}" aria-expanded="false">▸ ${name(key)}</button></td>${cells(sum(days))}</tr>` +
+        days.map(d => `<tr class="sub" data-of="${key}" hidden><td>${fmtDay(d)}</td>${cells(sum([d]))}</tr>`).join('');
+  });
+  const all = Object.keys(byDay);
+  $('#days').innerHTML = all.length ? `<tr class="tot"><td>Totale</td>${cells(sum(all))}</tr>` + h
+    : '<tr><td colspan="5" class="note">Nessun dato in questo periodo.</td></tr>';
+  $('#spanHead').textContent = { day: 'Giorno', week: 'Settimana', month: 'Mese' }[unit];
+  $('#spanNote').textContent = `Dal ${noon(start).toLocaleDateString('it-IT')} a oggi.` + (unit === 'day' ? '' : ` Tocca ${unit === 'week' ? 'una settimana' : 'un mese'} per vedere i singoli giorni.`);
+}
+$('#span').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; span = b.dataset.p; document.querySelectorAll('#span button').forEach(x => x.classList.toggle('on', x === b)); renderSpan(); });
+$('#days').addEventListener('click', e => {
+  const b = e.target.closest('.open');
+  if (!b) return;
+  const open = b.getAttribute('aria-expanded') !== 'true';
+  b.setAttribute('aria-expanded', open); b.textContent = (open ? '▾' : '▸') + b.textContent.slice(1);
+  document.querySelectorAll(`#days .sub[data-of="${b.dataset.g}"]`).forEach(r => { r.hidden = !open; });
+});
 async function enter(pass, remember) {
   $('#err').textContent = 'Carico…';
   try {
