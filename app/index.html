@@ -493,7 +493,7 @@
           <button class="btn" id="optimizeBtn" title="Ordina per tonalità, pitch ed energia secondo la forma della serata" data-i18n="opt" data-i18n-attr="title:opt.t">✨ Ordina per miglior mix</button>
           <button class="btn ghost" id="bpmSortBtn" title="Ordina le tracce del set per BPM" data-i18n-attr="title:bpmsort.t">↗ Ordina per BPM (dal più lento)</button>
           <button class="btn ghost" id="nightBtn" type="button"><span data-i18n="night.btn">🎛 Crea la serata</span> <span class="proTag">PRO</span></button>
-          <button class="btn ghost" id="fixBtn" type="button"><span data-i18n="fix.btn">🛠 Sistema i passaggi critici</span> <span class="proTag">PRO</span></button>
+          <button class="btn ghost" id="fixBtn" type="button"><span data-i18n="fix.btn">🛠 Sistema i passaggi critici</span> <span class="proTag" id="fixTag">PRO</span></button>
           <button class="btn ghost sm" id="undoAutoBtn" type="button" hidden data-i18n="undo.btn">↺ Annulla</button>
         </div>
         <button class="btn ghost sm danger" id="resetBtn" data-i18n="reset">🗑 Nuovo set (svuota tutto)</button>
@@ -509,6 +509,7 @@
 
     <div class="panel demoBox" id="demoBox" hidden></div>
     <div class="stats" id="stats"></div>
+    <div class="panel demoBox" id="trialBox" hidden></div>
 
     <div class="panel" id="chart">
       <h2 data-i18n="chart.title">Curva della serata</h2>
@@ -688,7 +689,7 @@
       <ul>
         <li><b>📂 Carica una cartella</b>: scegli una cartella e Set Builder carica e analizza tutti i brani che contiene, anche nelle sottocartelle. Se sono più di 60, finiscono in <b>riserva</b>: sono la tua libreria da cui creare la serata.</li>
         <li><b>🎛 Crea la serata</b>: scegli quanto dura la serata e quanto suoni ogni brano; spunta i <b>📌 brani obbligatori</b>. Set Builder sceglie i brani più adatti tra set e riserva e li mette in ordine secondo la forma della serata.</li>
-        <li><b>🛠 Sistema i passaggi critici</b>: con un clic toglie dal set (in riserva) i brani che creano passaggi critici o cali di energia, oppure li sostituisce con un brano migliore della riserva. I brani obbligatori non vengono toccati. Con <b>↺ Annulla</b> torni a com'era prima.</li>
+        <li><b>🛠 Sistema i passaggi critici</b>: con un clic toglie dal set (in riserva) i brani che creano passaggi critici o cali di energia, oppure li sostituisce con un brano migliore della riserva. I brani obbligatori non vengono toccati. Con <b>↺ Annulla</b> torni a com'era prima. Senza Pro puoi provarlo gratis una volta.</li>
       </ul>
     </section>
   </div>
@@ -779,7 +780,7 @@
       <ul>
         <li><b>📂 Load a folder</b>: pick a folder and Set Builder loads and analyses every track in it, subfolders too. If there are more than 60, they go to the <b>reserve</b>: that's your library to build the night from.</li>
         <li><b>🎛 Build the night</b>: choose how long the night is and how long you play each track; tick the <b>📌 must-play tracks</b>. Set Builder picks the best tracks from the set and the reserve and orders them following the night shape.</li>
-        <li><b>🛠 Fix critical transitions</b>: in one click it moves to the reserve the tracks that cause critical transitions or energy drops, or swaps them for a better reserve track. Must-play tracks are never touched. <b>↺ Undo</b> takes you back.</li>
+        <li><b>🛠 Fix critical transitions</b>: in one click it moves to the reserve the tracks that cause critical transitions or energy drops, or swaps them for a better reserve track. Must-play tracks are never touched. <b>↺ Undo</b> takes you back. Without Pro you can try it free once.</li>
       </ul>
     </section>
   </div>
@@ -1690,6 +1691,7 @@ function render() {
   ['#optimizeBtn', '#bpmSortBtn', '#csvBtn', '#m3uBtn', '#folderBtn', '#txtBtn', '#resetBtn'].forEach(s => { $(s).disabled = empty && s !== '#resetBtn' ? true : !state.tracks.length; });
   renderControls();
   renderDemo();
+  renderTrial();
   renderStats();
   renderChart();
   renderSetList();
@@ -2539,6 +2541,7 @@ function renderPro() {
   $('#proBuy').hidden = on || !buy; if (buy) $('#proBuy').href = buy;
   $('#proHow').hidden = on || !POLAR.live;
   $('#proSoon').hidden = on || !!buy;
+  renderTrial();
 }
 function openPro(why) {
   track('pro_open');
@@ -3046,8 +3049,8 @@ function buildNight(k0) {
 
 // ---- Pro: fix the critical transitions ----
 function badCount() { const o = state.order.map(byId); let n = 0; for (let i = 0; i + 1 < o.length; i++) if (transInfo(o[i], o[i + 1]).level === 'bad') n++; return n; }
-function fixCritical() {
-  const before = badCount();
+function fixCritical(trial) {
+  const before = badCount(), scoreBefore = setScore();
   if (!before) { setStatus(L('Nessun passaggio critico da sistemare. 👍', 'No critical transitions to fix. 👍')); return; }
   const snap = snapshotSet(), startSize = state.order.length, minSize = Math.max(3, Math.ceil(startSize * 0.6));
   const locked = t => t.must || t.id === state.pinFirst || t.id === state.pinLast;
@@ -3094,19 +3097,68 @@ function fixCritical() {
     state.tracks.forEach(t => { if (snap.inSet.has(t.id)) t.inSet = snap.inSet.get(t.id); });
     state.order = snap.order; render();
     setStatus(L('Non ho trovato modifiche che riducano i passaggi critici senza toccare i brani obbligatori o fissati: la scaletta resta com’è.', 'No change reduces the critical transitions without touching must-play or fixed tracks: the set stays as it is.'));
-    return;
+    return { before, after: before };
   }
   armUndo(snap);
-  track('fix');
+  if (!trial) track('fix');
   const parts = [];
   if (removed) parts.push(L(removed === 1 ? '1 brano spostato in riserva' : `${removed} brani spostati in riserva`, `${removed} track${removed === 1 ? '' : 's'} moved to the reserve`));
   if (swapped) parts.push(L(swapped === 1 ? '1 brano sostituito con uno della riserva' : `${swapped} brani sostituiti con brani della riserva`, `${swapped} track${swapped === 1 ? '' : 's'} swapped for reserve tracks`));
   setStatus(L(`🛠 Passaggi critici: prima ${before}, ora ${after}. `, `🛠 Critical transitions: before ${before}, now ${after}. `) + parts.join(L(', ', ', ')) + '.');
+  return { before, after, scoreBefore, scoreAfter: setScore(), what: parts.join(', ') };
 }
 $('#fixBtn').addEventListener('click', () => {
-  if (!isPro()) { openPro(L('Sistemare i passaggi critici con un clic è una funzione Pro.', 'Fixing the critical transitions in one click is a Pro feature.')); return; }
+  if (!isPro() && (isDemo() || trialLeft())) { tryFix(); return; }
+  if (!isPro()) { openPro(L('La prova gratis l’hai già usata: con la Pro sistemi i passaggi critici di ogni serata, con un clic.', 'You have already used your free try: with Pro you fix the critical transitions of every night, in one click.')); return; }
   if (state.busy) { setStatus(L('Attendi la fine dell’analisi.', 'Wait for the analysis to finish.')); return; }
   fixCritical();
+});
+
+// ---- Free taste of Pro: without Pro, «Fix the critical transitions» works once on the DJ's own set ----
+// It is used up only if it really improved the set; on the example set it can be tried freely. Remembered in this browser.
+function trialLeft() { return !isPro() && !state.trialUsed && !(store('setbuilder:trial') || {}).fix; }
+function tryFix() {
+  if (state.busy) { setStatus(L('Attendi la fine dell’analisi.', 'Wait for the analysis to finish.')); return; }
+  const demo = isDemo(), r = fixCritical(true);
+  if (!r) return;
+  if (r.after < r.before && !demo) {
+    state.trialUsed = true;
+    store('setbuilder:trial', { fix: today() });
+    track('trial');
+  }
+  state.trialRes = { ...r, demo, sig: state.order.join() };
+  renderTrial();
+  $('#trialBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function renderTrial() {
+  const left = trialLeft(), box = $('#trialBox'), tag = $('#fixTag');
+  tag.textContent = left ? L('1 PROVA GRATIS', '1 FREE TRY') : 'PRO';
+  let r = state.trialRes;
+  if (r && (isPro() || r.sig !== state.order.join())) r = state.trialRes = null;   // the set has changed since: those numbers are old
+  let h = '';
+  if (r && r.after < r.before) {
+    h = `<p>✅ ${L(`<b>Passaggi critici: da ${r.before} a ${r.after}.</b>`, `<b>Critical transitions: from ${r.before} to ${r.after}.</b>`)}${r.scoreAfter > r.scoreBefore ? L(` Punteggio: da ${r.scoreBefore} a ${r.scoreAfter} su 100.`, ` Score: from ${r.scoreBefore} to ${r.scoreAfter} out of 100.`) : ''} ${esc(r.what)}.</p>
+      <p class="demoNote">${r.demo ? L('Questo era l’esempio: con i tuoi brani hai una prova gratis.', 'That was the example: you get one free try with your own tracks.') : L('Ti è piaciuto? Con la Pro lo fai su ogni serata, e importi le playlist da rekordbox, Serato, Traktor, Engine DJ e VirtualDJ. <b>9,90 €, una volta sola.</b>', 'Did you like it? With Pro you can do it for every night, and import playlists from rekordbox, Serato, Traktor, Engine DJ and VirtualDJ. <b>€9.90, one payment.</b>')}</p>
+      <div class="demoBtns">${r.demo ? '' : `<button class="btn" type="button" data-trial="pro">${L('⭐ Scopri la Pro', '⭐ See Pro')}</button>`}<button class="btn ghost" type="button" data-trial="undo">${L('↺ Annulla la modifica', '↺ Undo the change')}</button><button class="btn ghost" type="button" data-trial="close">${L('Chiudi', 'Close')}</button></div>`;
+  } else if (r) {
+    h = `<p>${L('Non ho trovato modifiche che migliorino questa scaletta: prova ad aggiungere qualche brano in riserva.', 'I found no change that improves this set: try adding a few tracks to the reserve.')}${left && !r.demo ? ' ' + L('<b>La prova gratis resta tua.</b>', '<b>You still have your free try.</b>') : ''}</p>
+      <div class="demoBtns"><button class="btn ghost" type="button" data-trial="close">${L('Chiudi', 'Close')}</button></div>`;
+  } else if (left && !state.trialHide && !state.busy && !isDemo() && state.order.length > 3) {
+    const n = badCount();
+    if (n) h = `<p>🛠 ${n === 1 ? L('<b>C’è 1 passaggio critico</b> in questa scaletta.', '<b>There is 1 critical transition</b> in this set.') : L(`<b>Ci sono ${n} passaggi critici</b> in questa scaletta.`, `<b>There are ${n} critical transitions</b> in this set.`)} ${L('Sistemarli con un clic è una funzione Pro: la prima volta è gratis.', 'Fixing them in one click is a Pro feature: the first time is free.')}</p>
+      <div class="demoBtns"><button class="btn" type="button" data-trial="go">${L('🛠 Provalo gratis', '🛠 Try it free')}</button><button class="btn ghost" type="button" data-trial="hide">${L('Non ora', 'Not now')}</button></div>`;
+  }
+  box.hidden = !h;
+  box.innerHTML = h;
+}
+$('#trialBox').addEventListener('click', e => {
+  const b = e.target.closest('[data-trial]');
+  if (!b) return;
+  const a = b.dataset.trial;
+  if (a === 'go') tryFix();
+  else if (a === 'pro') { track('trial_pro'); openPro(); }
+  else if (a === 'undo') $('#undoAutoBtn').click();
+  else { if (a === 'hide') state.trialHide = true; state.trialRes = null; renderTrial(); }
 });
 
 // Link a music folder: finds the audio of every track that has none (imported lists, opened scalette)
@@ -3159,7 +3211,7 @@ $('#installBtn').addEventListener('click', async () => {
 // ===================== Example set =====================
 // For whoever arrives without tracks at hand (e.g. from a phone): ten invented tracks, no audio, first in random order
 // and then sorted by the real optimizer. They are never saved, and don't count as use of the features.
-const isDemo = () => state.tracks.some(t => t.demo);
+function isDemo() { return state.tracks.some(t => t.demo); }
 let demoStart = null;   // score before sorting
 const DEMO_TRACKS = [   // title, artist, BPM, Camelot, loudness, movement, brightness (relative), length, in the set
   ['Apnea', 'Costa Nord', 126, '10A', .9, .8, .6, 372, 1], ['Prima Luce', 'Aria Bassa', 118, '7A', -1.7, -1.5, -1.1, 401, 1],
